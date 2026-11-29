@@ -450,7 +450,7 @@ alter table public.ride_passengers enable row level security;
 -- Einsteigen bis und mit dem Tag nach dem Anlass, bewerten erst, wenn der Anlass begonnen hat.
 create or replace function public.check_ride_passenger() returns trigger
 language plpgsql security definer set search_path = public as $$
-declare v_driver uuid; v_seats int; v_start timestamptz;
+declare v_driver uuid; v_seats int; v_start timestamptz; v_frist int := case when public.is_admin() then 14 else 1 end;
 begin
   if public.uid() is null then return new; end if;
   select r.driver_id, r.seats, e.starts_at into v_driver, v_seats, v_start
@@ -458,7 +458,7 @@ begin
   if v_driver = new.passenger_id then raise exception 'Du kannst nicht bei dir selbst mitfahren'; end if;
   if tg_op = 'INSERT' then
     if (select count(*) from public.ride_passengers where ride_id = new.ride_id) >= v_seats then raise exception 'Das Auto ist voll'; end if;
-    if (v_start at time zone 'Europe/Zurich')::date < public.heute() - 1 then raise exception 'Der Anlass ist vorbei'; end if;   -- auch noch am Folgetag
+    if (v_start at time zone 'Europe/Zurich')::date < public.heute() - v_frist then raise exception 'Der Anlass ist vorbei'; end if;   -- auch noch am Folgetag, der Admin 14 Tage
     if num_nonnulls(new.stars_safe, new.stars_punctual, new.stars_mood, new.points_given, new.rated_at) > 0 then
       raise exception 'Bewerten geht erst nach dem Anlass';
     end if;
@@ -619,17 +619,19 @@ create table if not exists public.gaeste (
 );
 alter table public.gaeste enable row level security;
 
--- Vergangene Anlässe: Gäste trägt nur der Administrator nach. Fahrten anbieten geht bis und mit dem Tag nach dem Anlass.
+-- Vergangene Anlässe: Gäste trägt nur der Administrator nach. Fahrten anbieten geht bis und mit dem Tag nach dem Anlass,
+-- der Administrator trägt Fahrten noch 14 Tage lang nach.
 create or replace function public.check_nachtrag() returns trigger
 language plpgsql security definer set search_path = public as $$
-declare v_tag date;
+declare v_tag date; v_admin boolean := public.is_admin();
 begin
-  if public.uid() is null or public.is_admin() or new.event_id is null then return new; end if;
+  if public.uid() is null or new.event_id is null or (v_admin and tg_table_name = 'gaeste') then return new; end if;
   select (starts_at at time zone 'Europe/Zurich')::date into v_tag from public.events where id = new.event_id;
-  if tg_table_name = 'rides' then v_tag := v_tag + 1; end if;   -- Heimfahrt auch noch am Folgetag
+  if tg_table_name = 'rides' then v_tag := v_tag + case when v_admin then 14 else 1 end; end if;   -- Heimfahrt auch noch am Folgetag
   if v_tag < public.heute() then
-    raise exception '%', case tg_table_name when 'gaeste' then 'Gäste bei vergangenen Anlässen trägt nur der Administrator ein'
-                                             else 'Fahrten anbieten geht nur bis und mit dem Tag nach dem Anlass' end;
+    raise exception '%', case when tg_table_name = 'gaeste' then 'Gäste bei vergangenen Anlässen trägt nur der Administrator ein'
+                              when v_admin then 'Fahrten nachtragen geht nur bis 14 Tage nach dem Anlass'
+                              else 'Fahrten anbieten geht nur bis und mit dem Tag nach dem Anlass' end;
   end if;
   return new;
 end $$;
@@ -1317,6 +1319,12 @@ begin
     execute format('create policy "Eigene löschen" on public.%I for delete to authenticated using (%I = public.uid() or public.is_admin())', r.tbl, r.col);
   end loop;
 end $$;
+
+-- Der Administrator trägt Fahrten und Mitfahrende für andere nach (Frist in den Triggern)
+drop policy if exists "Admin trägt nach" on public.rides;
+drop policy if exists "Admin trägt nach" on public.ride_passengers;
+create policy "Admin trägt nach" on public.rides for insert to authenticated with check (public.is_admin());
+create policy "Admin trägt nach" on public.ride_passengers for insert to authenticated with check (public.is_admin());
 
 -- Gemeinsame Inhalte: alle Mitglieder legen an, Ersteller oder Admin ändert/löscht
 do $$

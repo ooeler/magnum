@@ -1598,10 +1598,29 @@ function rides(e) {
       (mine ? rideRate(myRide, r, e) : "") + "</div>";
   }).join("") + "</div>" : '<span class="empty">Noch niemand fährt. Biete Plätze an!</span>';
   var folgetag = new Date(localDay(e.starts_at) + "T12:00:00"); folgetag.setDate(folgetag.getDate() + 1);
-  if (localDay(folgetag.toISOString()) < today()) h += '<span class="xs mu" data-test="fahrt-vorbei">Fahrten anbieten geht nur bis und mit dem Tag nach dem Anlass.</span>';
+  var frist = new Date(localDay(e.starts_at) + "T12:00:00"); frist.setDate(frist.getDate() + 14);
+  var vorbei = localDay(folgetag.toISOString()) < today(), nachtrag = vorbei && isAdmin() && localDay(frist.toISOString()) >= today();
+  if (nachtrag) h += rideNachtrag(e, RD);
+  else if (vorbei) h += '<span class="xs mu" data-test="fahrt-vorbei">' + (isAdmin() ? "Fahrten nachtragen geht bis 14 Tage nach dem Anlass." : "Fahrten anbieten geht nur bis und mit dem Tag nach dem Anlass.") + "</span>";
   else if (!mineDrive && !myRide) h += UI.rideForm ? '<form class="col tile" data-s="ride" data-id="' + e.id + '" style="gap:8px;padding:12px"><div class="g2"><label class="f">Richtung<input class="t" data-k="rdDir" value="' + esc(v("rdDir")) + '" maxlength="60" placeholder="z.B. Wil"></label><label class="f">Plätze<input class="t" type="number" min="1" max="8" data-k="rdSeats" value="' + esc(v("rdSeats", "3")) + '"></label></div><div class="row"><button class="btn grow">Plätze anbieten</button><button type="button" class="btn ghost" data-a="ui" data-k="rideForm" data-v="">Abbrechen</button></div></form>'
     : '<button class="btn dash" data-a="ui" data-k="rideForm" data-v="1">Ich fahre · Plätze anbieten</button>';
   return h + "</section>";
+}
+// Admin, vergangener Anlass (bis 14 Tage): Fahrt für jemanden nachtragen und Mitfahrende eintragen
+function rideNachtrag(e, RD) {
+  var fahrer = RD.map(function (r) { return r.driver_id }), mit = D.ride_passengers.filter(function (p) { return RD.some(function (r) { return r.id == p.ride_id }) }).map(function (p) { return p.passenger_id });
+  var h = '<div class="col tile" data-test="fahrt-nachtrag" style="gap:8px;padding:12px"><span class="b">Fahrten nachtragen</span><span class="xs mu">Als Administrator trägst du Fahrten bis 14 Tage nach dem Anlass nach.</span>';
+  RD.forEach(function (r) {
+    var P = D.ride_passengers.filter(function (p) { return p.ride_id == r.id });
+    if (P.length >= r.seats) return;
+    h += '<select class="t" data-c="ridedazu" data-id="' + r.id + '" aria-label="Mitfahrer bei ' + esc(nm(r.driver_id)) + ' eintragen">' +
+      memberOptions("", function (p) { return p.id != r.driver_id && mit.indexOf(p.id) < 0 }, "+ Mitfahrer bei " + nm(r.driver_id)) + "</select>";
+  });
+  h += UI.rideNach ? '<form class="col" data-s="ridenach" data-id="' + e.id + '" style="gap:8px"><label class="f">Fahrer<select class="t" data-k="rdDrv">' + memberOptions(v("rdDrv"), function (p) { return fahrer.indexOf(p.id) < 0 }, "– wählen –") + "</select></label>" +
+    '<div class="g2"><label class="f">Richtung<input class="t" data-k="rdDir" value="' + esc(v("rdDir")) + '" maxlength="60" placeholder="z.B. Wil"></label><label class="f">Plätze<input class="t" type="number" min="1" max="8" data-k="rdSeats" value="' + esc(v("rdSeats", "3")) + '"></label></div>' +
+    '<div class="row"><button class="btn grow">Fahrt nachtragen</button><button type="button" class="btn ghost" data-a="ui" data-k="rideNach" data-v="">Abbrechen</button></div></form>'
+    : '<button class="btn dash" data-a="ui" data-k="rideNach" data-v="1">+ Fahrt nachtragen</button>';
+  return h + "</div>";
 }
 function rideRate(p, r, e) {
   if (new Date(e.starts_at).getTime() > now()) return '<div class="tile" style="padding:12px;gap:8px"><span class="sm mu">Bewerten kannst du nach dem Anlass.</span><button class="btn link" data-a="rideleave" data-id="' + r.id + '">Mitfahrt absagen</button></div>';
@@ -2041,6 +2060,10 @@ var SUBMIT = {
     var n = v("gName").trim(), m = f.getAttribute("data-id"), mg = D.magnums.find(function (x) { return x.id == m }); if (!n) return;
     after(sb.from("magnum_guests").insert({ magnum_id: m, name: n, added_by: uid() }), n + " trinkt an der " + (mg ? mg.wine : "Magnum") + " mit · +15 Punkte").then(function () { UI.gName = null; UI.gOpen = null; render() });
   },
+  ridenach: function (f) {
+    var wer = v("rdDrv"); if (!wer) return toast("Wähle den Fahrer");
+    after(sb.from("rides").insert({ event_id: f.getAttribute("data-id"), driver_id: wer, direction: v("rdDir").trim(), seats: Math.max(1, Math.min(8, +v("rdSeats", 3) || 3)) }), "Fahrt von " + first(wer) + " nachgetragen").then(function () { UI.rideNach = UI.rdDrv = UI.rdDir = UI.rdSeats = null; render() });
+  },
   ride: function (f) { after(sb.from("rides").insert({ event_id: f.getAttribute("data-id"), driver_id: uid(), direction: v("rdDir").trim(), seats: Math.max(1, Math.min(8, +v("rdSeats", 3) || 3)) }), "Danke! Du bist als Fahrer eingetragen").then(function () { UI.rideForm = UI.rdDir = UI.rdSeats = null; render() }) },
   card: function () {
     if (!v("cdTitle").trim()) return toast("Bitte einen Titel angeben");
@@ -2095,6 +2118,11 @@ var CHANGE = {
   vkfile: function (el) { UI.vkFile = el.files && el.files[0] || null; render() },
   cardphoto: function (el) { UI.cdFile = el.files && el.files[0] || null; render() },
   receipt: function (el) { UI.rsFile = el.files && el.files[0] || null; render() },
+  ridedazu: function (el) {
+    if (!el.value) return;
+    var r = D.rides.find(function (x) { return x.id == el.getAttribute("data-id") });
+    after(sb.from("ride_passengers").insert({ ride_id: r.id, passenger_id: el.value }), first(el.value) + " fährt mit " + first(r.driver_id));
+  },
   kartdazu: function (el) {
     if (!el.value) return;
     after(sb.from("card_members").insert({ card_id: el.getAttribute("data-id"), member_id: el.value, added_by: uid() }), nm(el.value) + " ist dabei · +10 Punkte");

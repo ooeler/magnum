@@ -143,7 +143,7 @@
     var r = d.rides.find(function (x) { return x.id == row.ride_id }); if (!r) return "Fahrt nicht gefunden";
     if (r.driver_id == row.passenger_id) return "Du kannst nicht bei dir selbst mitfahren";
     if (isNew && d.ride_passengers.filter(function (x) { return x.ride_id == row.ride_id }).length >= r.seats) return "Das Auto ist voll";
-    if (isNew && tag(eventOf(d, r.event_id).starts_at) < day(-1)) return "Der Anlass ist vorbei";
+    if (isNew && tag(eventOf(d, r.event_id).starts_at) < day(admin(d) ? -14 : -1)) return "Der Anlass ist vorbei";
     if (isNew && (row.stars_safe != null || row.stars_punctual != null || row.stars_mood != null || row.points_given != null || row.rated_at != null)) return "Bewerten geht erst nach dem Anlass";
     if (!isNew && new Date(eventOf(d, r.event_id).starts_at) > new Date()) return "Bewerten geht erst nach dem Anlass";
     return null;
@@ -230,7 +230,8 @@
       for (var i = 0; i < rows.length; i++) {
         var r = Object.assign({}, rows[i]);
         if (own && r[own] == null) r[own] = u;
-        if (own && r[own] != u) return RLS(t);
+        if (own && r[own] != u && !(admin(d) && (t == "rides" || t == "ride_passengers"))) return RLS(t);
+        if (t == "rides" && !ex && admin(d) && tag(eventOf(d, r.event_id).starts_at) < day(-14)) return fail("Fahrten nachtragen geht nur bis 14 Tage nach dem Anlass");
         if (t == "trips" && r.sacceri_id) return RLS(t);
         if (t == "video_karten" && String(r.path || "").indexOf("videos/" + u + "/") != 0) return RLS(t);
         if (t == "card_members" && !(admin(d) || d.cards.some(function (c) { return c.id == r.card_id && c.created_by == u }))) return RLS(t);
