@@ -1422,6 +1422,7 @@ function statistik() {
   h += karteHtml();
   h += '<section class="card row"><span class="grow sm">Dein Gerät: <b>' + (PRF.device == "android" ? "Android" : "iPhone") + "</b></span></section>";
   h += pushPlan();
+  h += adminRechte();
   return h;
 }
 // ═════════════ Wann Push-Nachrichten kommen ═════════════
@@ -1444,14 +1445,30 @@ function pushPlan() {
   if (pushZeitpunkt(mo) <= t) mo = tagPlus(mo, 7);
   if (D.cards.length) L.push({ tag: mo, was: "Karte der Woche" });
   L.sort(function (a, b) { return a.tag < b.tag ? -1 : a.tag > b.tag ? 1 : 0 });
-  return '<section class="card" aria-label="Benachrichtigungen"><span class="b" style="font-size:15px">Benachrichtigungen</span>' +
+  return '<details class="card" aria-label="Benachrichtigungen" data-offen="pushOpen"' + (UI.pushOpen ? " open" : "") + '><summary>Benachrichtigungen</summary><div class="col" style="gap:8px;margin-top:10px">' +
     '<span class="sm mu">Push-Nachrichten kommen einmal am Tag um ' + pushUhr(heute) + ":</span>" +
-    '<ul class="sm" style="margin:0;padding-left:18px;line-height:1.6"><li><b>7 Tage vor jedem Anlass</b>: Erinnerung zum Anmelden</li><li><b>Am 3. des Monats</b>: «Nur noch x Tage bis zum nächsten Magnum», mit «Melde dich an» und «Organisiere», falls nötig</li><li><b>Montags</b>: die Karte der Woche, aufgedeckt nur für 3 Mitglieder (nur sie bekommen die Nachricht)</li></ul><span class="sm mu" style="margin-top:4px">Sofort:</span><ul class="sm" style="margin:0;padding-left:18px;line-height:1.6"><li><b>Neuer Anlass</b>: an alle</li><li><b>Jemand organisiert oder übernimmt einen Abend</b>: an alle</li><li><b>An- und Abmeldungen</b>: an den Organisator und alle, die schon dabei sind</li><li><b>Volles Glas für deine Karte</b>: an dich, pro Person einmal</li><li><b>Jederzeit</b>: die Test-Benachrichtigung, die du selbst auslöst (Knopf unten)</li></ul>' +
+    '<ul class="sm" style="margin:0;padding-left:18px;line-height:1.6"><li><b>7 Tage vor jedem Anlass</b>: Erinnerung zum Anmelden</li><li><b>4 Tage vor jedem Anlass</b>: an alle, die sich noch nicht an- oder abgemeldet haben</li><li><b>Am 3. des Monats</b>: «Nur noch x Tage bis zum nächsten Magnum», mit «Melde dich an» und «Organisiere», falls nötig</li><li><b>Montags</b>: die Karte der Woche, aufgedeckt nur für 3 Mitglieder (nur sie bekommen die Nachricht)</li></ul><span class="sm mu" style="margin-top:4px">Sofort:</span><ul class="sm" style="margin:0;padding-left:18px;line-height:1.6"><li><b>Neuer Anlass</b>: an alle</li><li><b>Jemand organisiert oder übernimmt einen Abend</b>: an alle</li><li><b>An- und Abmeldungen</b>: an den Organisator und alle, die schon dabei sind</li><li><b>Volles Glas für deine Karte</b>: an dich, pro Person einmal</li><li><b>Jederzeit</b>: die Test-Benachrichtigung, die du selbst auslöst (Knopf unten)</li></ul>' +
     '<span class="lbl" style="margin-top:6px">Als Nächstes</span>' +
     (L.length ? '<div class="lst" data-test="push-plan">' + L.slice(0, 4).map(function (x) {
       return '<div class="row sb sm"><span class="grow">' + esc(x.was) + '</span><b style="white-space:nowrap">' + esc(pushTag(x.tag)) + " · " + pushUhr(x.tag) + "</b></div>";
     }).join("") + "</div>" : '<span class="sm mu">Gerade ist nichts geplant.</span>') +
-    pushKnoepfe() + "</section>";
+    pushKnoepfe() + "</div></details>";
+}
+// ═════════════ Rechte des Administrators (Transparenz) ═════════════
+// Spiegel der Regeln in db/setup.sql: was nur der Administrator darf, und was auch er nicht darf
+var ADMIN_RECHTE = [
+  ["Mitglieder", ["Gerätetyp (Android oder iPhone) festlegen", "Funktionen wie Präsident oder Kassier vergeben", "Weitere Administratoren ernennen oder absetzen (einer bleibt immer)", "Alle offenen Einladungen zurückziehen, nicht nur die eigenen"]],
+  ["Vergangenes nachtragen", ["Vergangene Anlässe und Reisen erfassen und ändern", "Anwesenheit nachtragen: dabei, virtuell, abgemeldet oder unsicher", "Gäste bei vergangenen Anlässen eintragen", "Fahrten und Mitfahrende bis 14 Tage nach dem Anlass nachtragen", "Mitreisende auch nach Reisebeginn an- oder abmelden"]],
+  ["Inhalte", ["Fremde Anlässe, Reisen, Beizen, Besuche, Magnums, Karten, Sprüche und Beiträge ändern oder löschen", "Einträge von Mitgliedern löschen (z.B. Anmeldungen, Fahrten, Bewertungen)", "Alle Videokarten verwalten und Reisefotos sehen, auch ohne mitzureisen"]],
+  ["Kasse und Umfragen", ["Die Magnum-Kasse öffnen (gespendete Magnums einlösen)", "Die Antworten der Design-Umfrage sehen"]]
+];
+var ADMIN_NICHT = ["Abstimmungen entscheiden: Seine Stimme zählt gleich viel wie jede andere", "Den Sacceri oder Spitznamen bestimmen, das geht nur per Abstimmung", "Punkte direkt vergeben oder Bewertungen anderer ändern"];
+function adminRechte() {
+  var a = D.profiles.filter(function (p) { return p.is_admin }).map(function (p) { return nm(p.id) });
+  return '<details class="card" aria-label="Rechte des Administrators" data-offen="rechteOpen"' + (UI.rechteOpen ? " open" : "") + '><summary>Rechte des Administrators</summary><div class="col" style="gap:8px;margin-top:10px">' +
+    '<span class="sm mu" data-test="admin-wer">' + (a.length ? "Administrator" + (a.length > 1 ? "en" : "") + ": " + esc(a.join(", ")) + ". " : "") + "Die Regeln gelten in der Datenbank, nicht nur in der App. Änderungen an Mitgliedern und Anwesenheiten stehen im Admin-Protokoll.</span>" +
+    ADMIN_RECHTE.map(function (g) { return '<span class="sm b">' + esc(g[0]) + '</span><ul class="sm" style="margin:0;padding-left:18px;line-height:1.6">' + g[1].map(function (x) { return "<li>" + esc(x) + "</li>" }).join("") + "</ul>" }).join("") +
+    '<span class="sm b">Was auch der Administrator nicht kann</span><ul class="sm" style="margin:0;padding-left:18px;line-height:1.6" data-test="admin-nicht">' + ADMIN_NICHT.map(function (x) { return "<li>" + esc(x) + "</li>" }).join("") + "</ul></div></details>";
 }
 // Gleich hier: auf den Startbildschirm speichern, Benachrichtigungen ein- und ausschalten, Test an mich senden
 function pushKnoepfe() {

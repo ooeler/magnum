@@ -63,6 +63,7 @@ test.describe("Push auf Android", () => {
   test("Test-Benachrichtigung meldet, an wie viele Geräte, und erkennt fehlende Anmeldung", async ({ page }) => {
     await login(page);
     await tab(page, "Statistik");
+    await page.locator("[aria-label=Benachrichtigungen] summary").click();          // standardmässig eingeklappt
     await page.evaluate(() => { window.pushMoeglich = () => true; PUSH = true; render() });
     await page.getByRole("button", { name: "Test-Benachrichtigung an mich senden" }).click();
     await expect(page.locator("#toast")).toContainText("Test gesendet an 1 Gerät");

@@ -1,13 +1,31 @@
 // Statistik: Unten steht, wann Push-Nachrichten kommen (Spiegel des täglichen Laufs, neon.ts «0 9 * * *» UTC).
-const { test, expect, login, tab } = require("./fixtures");
+const { test, expect, login, tab, BEAT } = require("./fixtures");
 
 const plan = (page) => page.locator("[aria-label=Benachrichtigungen]");
+// Die Karte ist standardmässig eingeklappt
+async function statistik(page) { await tab(page, "Statistik"); await plan(page).locator("summary").click() }
 
 test.describe("Benachrichtigungen in der Statistik", () => {
+  test("Eingeklappt; Rechte des Administrators darunter, ebenfalls eingeklappt", async ({ page }) => {
+    await login(page, BEAT);
+    await tab(page, "Statistik");
+    await expect(plan(page)).not.toHaveAttribute("open", "");
+    await expect(plan(page).locator("[data-test=push-plan]")).toBeHidden();
+    const r = page.locator("[aria-label='Rechte des Administrators']");
+    await expect(r).not.toHaveAttribute("open", "");
+    expect(await page.evaluate(() => { const s = [...document.querySelectorAll("main details.card")]; return s.findIndex((x) => x.getAttribute("aria-label") == "Rechte des Administrators") - s.findIndex((x) => x.getAttribute("aria-label") == "Benachrichtigungen") })).toBe(1);
+    await r.locator("summary").click();
+    await expect(r).toContainText("Fahrten und Mitfahrende bis 14 Tage nach dem Anlass nachtragen");
+    await expect(r.locator("[data-test=admin-nicht]")).toContainText("Seine Stimme zählt gleich viel");
+    await expect(r.locator("[data-test=admin-wer]")).toContainText("Ot");
+    await plan(page).locator("summary").click();
+    await expect(plan(page)).toContainText("4 Tage vor jedem Anlass");
+  });
+
   test("Regeln und die nächsten Push-Nachrichten (Winterzeit: 10 Uhr)", async ({ page }) => {
     // Testuhr: Samstag, 31.10.2026, 10:00 – die Erinnerung für den Herbst-Stamm (7.11.) ist eben gesendet
     await login(page);
-    await tab(page, "Statistik");
+    await statistik(page);
     await expect(plan(page)).toContainText("einmal am Tag um 10 Uhr");
     await expect(plan(page)).toContainText("7 Tage vor jedem Anlass");
     await expect(plan(page)).toContainText("Montags");
@@ -22,7 +40,7 @@ test.describe("Benachrichtigungen in der Statistik", () => {
 
   test("Knöpfe: auf dem Startbildschirm speichern und Benachrichtigungen", async ({ page }) => {
     await login(page);
-    await tab(page, "Statistik");
+    await statistik(page);
     // Ohne Installations-Dialog (Safari): Anleitung passend zum Gerät (Ot: iPhone)
     await plan(page).getByRole("button", { name: "Auf dem Startbildschirm speichern" }).click();
     await expect(plan(page).locator("[data-test=start-hilfe]")).toContainText("Zum Home-Bildschirm");
@@ -36,7 +54,7 @@ test.describe("Benachrichtigungen in der Statistik", () => {
 
   test("In der App vom Startbildschirm: Benachrichtigungen einschalten, Test senden", async ({ page }) => {
     await login(page);
-    await tab(page, "Statistik");
+    await statistik(page);
     // Wie in der installierten App (https, Service Worker): Push ist möglich
     await page.evaluate(() => { window.pushMoeglich = () => true; window.isApp = () => true; render() });
     await expect(plan(page).getByRole("button", { name: "Auf dem Startbildschirm speichern" })).toHaveCount(0);
@@ -81,7 +99,7 @@ test.describe("Benachrichtigungen in der Statistik", () => {
   test("Sommerzeit: 11 Uhr", async ({ page }) => {
     await page.clock.setFixedTime(new Date("2027-06-01T08:00:00+02:00"));
     await login(page);
-    await tab(page, "Statistik");
+    await statistik(page);
     await expect(plan(page)).toContainText("einmal am Tag um 11 Uhr");
   });
 });
