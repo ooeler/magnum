@@ -656,6 +656,31 @@ test.describe("Unsicher und abgemeldet", () => {
   });
 });
 
+test("Admin trägt Fahrten bis 14 Tage nach dem Anlass nach, mit Mitfahrern", async ({ page }) => {
+  await login(page);                                                     // Ot, Admin
+  await page.locator("summary", { hasText: "Vergangene Anlässe" }).click();
+  await page.locator('[data-a=ov][data-t=event][data-id="e-past2"]').click();   // vor 12 Tagen
+  const n = page.locator("#ov [data-test=fahrt-nachtrag]");
+  await expect(n).toBeVisible();
+  await n.getByRole("button", { name: "+ Fahrt nachtragen" }).click();
+  await n.locator("[data-k=rdDrv]").selectOption("u-dani");
+  await n.locator("[data-k=rdDir]").fill("Gossau");
+  await n.getByRole("button", { name: "Fahrt nachtragen" }).click();
+  await expect(toast(page)).toContainText("Fahrt von Dani nachgetragen");
+  await n.locator("select[data-c=ridedazu]").selectOption("u-beat");
+  await expect(toast(page)).toContainText("Beat fährt mit Dani");
+  const r = await page.evaluate(() => { const f = D.rides.find((x) => x.event_id == "e-past2"); return { fahrer: f.driver_id, mit: D.ride_passengers.filter((p) => p.ride_id == f.id).map((p) => p.passenger_id) } });
+  expect(r).toEqual({ fahrer: "u-dani", mit: ["u-beat"] });
+  // Älter als 14 Tage: nur noch ein Hinweis
+  await page.reload();
+  await page.locator("summary", { hasText: "Vergangene Anlässe" }).click();
+  await page.locator('[data-a=ov][data-t=event][data-id="e-past1"]').click();   // vor 40 Tagen
+  await expect(page.locator("#ov [data-test=fahrt-nachtrag]")).toHaveCount(0);
+  await expect(page.locator("#ov [data-test=fahrt-vorbei]")).toContainText("bis 14 Tage");
+  const alt = await page.evaluate(() => window.__mg.asId("u-ot", (sb) => sb.from("rides").insert({ event_id: "e-past1", driver_id: "u-dani", seats: 3 })));
+  expect(alt.error.message).toContain("bis 14 Tage");
+});
+
 test("Fahrten anbieten geht auch noch am Tag nach dem Anlass (Heimfahrt nach Mitternacht)", async ({ page }) => {
   await page.goto("/");
   await page.evaluate(() => {

@@ -496,6 +496,21 @@ set role authenticated;
 select pg_temp.als('C');
 insert into public.rides (event_id, direction, seats) values ('20000000-0000-0000-0000-0000000000f1', 'Wil', 2);
 select pg_temp.check((select count(*) from public.rides where event_id = '20000000-0000-0000-0000-0000000000f1') = 1, 'Fahrten anbieten auch am Tag nach dem Anlass');
+reset role;
+select pg_temp.als('');
+insert into public.events (id, title, starts_at) values
+  ('20000000-0000-0000-0000-0000000000f2', 'Vor 10 Tagen', now() - interval '10 days'),
+  ('20000000-0000-0000-0000-0000000000f3', 'Vor 20 Tagen', now() - interval '20 days');
+set role authenticated;
+select pg_temp.als('C');
+select pg_temp.verboten($q$insert into public.rides (event_id, direction, seats) values ('20000000-0000-0000-0000-0000000000f2', 'Wil', 2)$q$, 'Mitglied trägt keine Fahrt nach 10 Tagen nach');
+select pg_temp.verboten($q$insert into public.rides (event_id, driver_id, seats) values ('20000000-0000-0000-0000-0000000000f2', '00000000-0000-0000-0000-00000000000d', 2)$q$, 'Mitglied trägt keine Fahrt für andere ein');
+select pg_temp.als('A');
+insert into public.rides (id, event_id, driver_id, direction, seats) values ('40000000-0000-0000-0000-0000000000f2', '20000000-0000-0000-0000-0000000000f2', '00000000-0000-0000-0000-00000000000c', 'Wil', 2);
+insert into public.ride_passengers (ride_id, passenger_id) values ('40000000-0000-0000-0000-0000000000f2', '00000000-0000-0000-0000-00000000000d');
+select pg_temp.check((select count(*) from public.ride_passengers where ride_id = '40000000-0000-0000-0000-0000000000f2') = 1, 'Admin trägt Fahrt und Mitfahrer bis 14 Tage nach');
+select pg_temp.verboten($q$insert into public.rides (event_id, driver_id, seats) values ('20000000-0000-0000-0000-0000000000f3', '00000000-0000-0000-0000-00000000000c', 2)$q$, 'Admin trägt keine Fahrt nach mehr als 14 Tagen nach');
+select pg_temp.als('C');
 insert into public.gaeste (trip_id, name) values ('10000000-0000-0000-0000-000000000001', 'Maria');
 select pg_temp.check((select count(*) from public.gaeste) = 2, 'Gäste bei Anlass und Reise');
 do $$ begin
