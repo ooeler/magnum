@@ -854,7 +854,8 @@ begin
   select * into p from public.proposals where id = p_proposal;
   if not found or p.status <> 'open' then raise exception 'Die Abstimmung ist abgeschlossen'; end if;
   if p.kind = 'strafe' and p.created_at < now() - interval '7 days' then return public.resolve_proposal(p.id); end if;   -- abgelaufen
-  if p.kind = 'nickname' and p.seconded_by is null then raise exception 'Erst braucht es eine zweite Unterstützung'; end if;
+  -- Ablehnen geht schon vor der zweiten Unterstützung (zählt, sobald abgestimmt wird), Ja erst danach
+  if p.kind = 'nickname' and p.seconded_by is null and p_yes then raise exception 'Erst braucht es eine zweite Unterstützung'; end if;
   if not exists (select 1 from public.eligible_voters(p.id) v where v = public.uid()) then
     raise exception 'Du bist für diese Abstimmung nicht stimmberechtigt';
   end if;
@@ -1279,6 +1280,35 @@ begin
     execute format('create policy "Mitglieder lesen" on public.%I for select to authenticated using (public.is_member())', t);
   end loop;
 end $$;
+
+-- Spitzname: Wer ihn bekommen soll, sieht weder Vorschlag noch Namen der Abstimmenden, bis er feststeht.
+-- Nur dass abgestimmt wird und wie viele Stimmen es gibt (mein_spitzname).
+create or replace function public.spitzname_verdeckt(p_proposal uuid) returns boolean
+language sql stable security definer set search_path = public as $$
+  select exists (select 1 from public.proposals where id = p_proposal and kind = 'nickname' and target_id = public.uid() and status <> 'passed')
+$$;
+drop policy if exists "Mitglieder lesen" on public.proposals;
+drop policy if exists "Mitglieder lesen" on public.ballots;
+drop policy if exists "Abstimmungen lesen" on public.proposals;
+drop policy if exists "Stimmen lesen" on public.ballots;
+create policy "Abstimmungen lesen" on public.proposals for select to authenticated
+  using (public.is_member() and not (kind = 'nickname' and target_id = public.uid() and status <> 'passed'));
+create policy "Stimmen lesen" on public.ballots for select to authenticated
+  using (public.is_member() and not public.spitzname_verdeckt(proposal_id));
+create or replace function public.mein_spitzname() returns table (unterstuetzt boolean, ja int, nein int, total int, noetig int)
+language sql stable security definer set search_path = public as $$
+  select p.seconded_by is not null,
+    (select count(*) from public.ballots b where b.proposal_id = p.id and b.vote and b.voter_id in (select public.eligible_voters(p.id)))::int,
+    (select count(*) from public.ballots b where b.proposal_id = p.id and not b.vote and b.voter_id in (select public.eligible_voters(p.id)))::int,
+    (select count(*) from public.eligible_voters(p.id))::int,
+    ceil((select count(*) from public.eligible_voters(p.id)) * 2.0 / 3.0)::int
+  from public.proposals p
+  where p.kind = 'nickname' and p.target_id = public.uid() and p.status = 'open'
+  order by p.created_at
+$$;
+revoke execute on function public.spitzname_verdeckt(uuid) from public, anonymous;
+revoke execute on function public.mein_spitzname() from public, anonymous;
+grant execute on function public.spitzname_verdeckt(uuid), public.mein_spitzname() to authenticated;
 
 -- Karte der Woche: In der laufenden Woche sehen sie nur die 3, für die sie aufgedeckt ist. Ältere Wochen und Wochen ohne Auswahl sehen alle.
 drop policy if exists "Mitglieder lesen" on public.trip_photos;

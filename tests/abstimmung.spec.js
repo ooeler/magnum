@@ -19,6 +19,8 @@ const stimmen = (page, ids, ja) => page.evaluate(async ([ids, ja]) => {
 }, [ids, ja]);
 async function hans(page, user) {
   await login(page, user);
+  const pop = page.locator("[data-test=nick-popup]");                   // Abstimmungs-Popup beim Öffnen: hier später
+  if (await pop.count()) await pop.getByRole("button", { name: /Vote später/ }).click();
   await tab(page, "Club");
   await page.locator(".mem", { hasText: "Hans" }).click();
   return card(page, "Spitzname");
@@ -66,6 +68,68 @@ test.describe("Spitzname", () => {
     await n.getByRole("button", { name: "Nein" }).click();
     await expect(toast(page)).toContainText("Abgelehnt");
     await expect(n).toContainText("noch keiner");
+  });
+});
+
+test.describe("Spitzname geheim und als Popup", () => {
+  const HANS = { email: "hans@magnum.test", password: "magnum123" };
+  test("Hans sieht nur, dass ein Spitzname vorgeschlagen ist, und die Anzahl Stimmen", async ({ page }) => {
+    await unterstuetzt(page);
+    await stimmen(page, ["u-kurt"], false);
+    await page.evaluate(() => { const u = JSON.parse(localStorage.getItem("__mg_users") || "{}"); u["hans@magnum.test"] = { id: "u-hans", pw: "magnum123" }; localStorage.setItem("__mg_users", JSON.stringify(u)) });
+    await login(page, HANS);
+    expect(await page.evaluate(() => D.proposals.filter((p) => p.kind == "nickname").length)).toBe(0);
+    expect(await page.evaluate(() => D.ballots.length)).toBe(0);
+    await expect(page.locator("[data-test=nick-popup]")).toHaveCount(0);       // kein Popup für den eigenen Spitznamen
+    await page.locator("[aria-label='Umfrage zum Design']").getByRole("button", { name: "Später" }).click();
+    await tab(page, "Club");
+    await page.locator(".mem", { hasText: "Hans" }).click();
+    const n = card(page, "Spitzname");
+    await expect(n.locator("[data-test=nickgeheim]")).toContainText("Für dich ist ein Spitzname vorgeschlagen");
+    await expect(n.locator("[data-test=nickzahl]")).toHaveText("Ja 2 · Nein 1 · offen 7 · nötig 7");
+    await expect(n).not.toContainText("Hansi");
+    await expect(n).not.toContainText("Beat");
+    await expect(n).not.toContainText("Ot");
+  });
+
+  test("Popup beim Öffnen: Unterstütze ich (zweite Unterstützung)", async ({ page }) => {
+    await vorschlag(page);
+    await login(page, CHRIS);
+    const p = page.locator("[data-test=nick-popup]");
+    await expect(p).toContainText("«Hansi»");
+    await expect(p).toContainText("braucht noch eine zweite Unterstützung");
+    await p.getByRole("button", { name: "Unterstütze ich" }).click();
+    await expect(toast(page)).toContainText("Unterstützt · Abstimmung offen");
+    await expect(p).toHaveCount(0);
+    expect(await page.evaluate(() => window.__mg.db().proposals.find((x) => x.kind == "nickname").seconded_by)).toBe("u-chris");
+  });
+
+  test("Popup: Ablehnen zählt als Nein, danach kein Popup mehr", async ({ page }) => {
+    await unterstuetzt(page);
+    await login(page, CHRIS);
+    const p = page.locator("[data-test=nick-popup]");
+    await expect(p).toContainText("unterstützt von Beat");
+    await p.getByRole("button", { name: "Ablehnen" }).click();
+    await expect(toast(page)).toContainText("Stimme abgegeben");
+    await expect(p).toHaveCount(0);
+    await page.reload();
+    await expect(page.locator("nav")).toBeVisible();
+    await expect(p).toHaveCount(0);
+  });
+
+  test("Popup: Vote später, nach 7 Tagen kommt es wieder; Antragsteller und Unterstützer sehen es nie", async ({ page }) => {
+    await unterstuetzt(page);
+    await login(page, CHRIS);
+    const p = page.locator("[data-test=nick-popup]");
+    await p.getByRole("button", { name: /Vote später/ }).click();
+    await expect(p).toHaveCount(0);
+    await page.reload();
+    await expect(page.locator("nav")).toBeVisible();
+    await expect(p).toHaveCount(0);
+    // 7 Tage später
+    await page.evaluate(() => { const k = Object.keys(localStorage).find((x) => x.startsWith("mg_nick_spaeter_")); localStorage.setItem(k, String(Date.now() - 7 * 864e5 - 1000)) });
+    await page.reload();
+    await expect(p).toContainText("«Hansi»");
   });
 });
 

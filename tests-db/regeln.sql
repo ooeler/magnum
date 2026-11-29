@@ -136,6 +136,15 @@ end $$;
 select pg_temp.als('A');
 select public.propose_nickname('00000000-0000-0000-0000-00000000000d', 'Navi');
 select pg_temp.check((select nickname from public.profiles where display_name = 'Dani') is null, 'Ohne zweite Unterstützung kein Spitzname');
+select pg_temp.als('D');
+select pg_temp.check((select count(*) from public.proposals where kind = 'nickname') = 0, 'Dani sieht den Spitznamen-Vorschlag nicht');
+select pg_temp.check((select count(*) from public.ballots where proposal_id not in (select id from public.proposals where kind <> 'nickname')) = 0, 'Dani sieht nicht, wer unterstützt');
+select pg_temp.check((select count(*) from public.mein_spitzname() where not unterstuetzt) = 1, 'Dani sieht, dass ein Spitzname vorgeschlagen ist');
+select pg_temp.als('C');
+select pg_temp.check(public.cast_ballot((select id from public.proposals where kind = 'nickname'), false) = 'open', 'Ablehnen geht schon vor der zweiten Unterstützung');
+select pg_temp.als('D');
+select pg_temp.check((select ja from public.mein_spitzname()) = 1 and (select nein from public.mein_spitzname()) = 1, 'Dani sieht die Anzahl Stimmen');
+select pg_temp.als('A');
 do $$ begin
   perform public.cast_ballot((select id from public.proposals where kind = 'nickname'), true);
   raise exception 'FEHLER: Abstimmung vor der Unterstützung möglich';
@@ -159,6 +168,9 @@ select pg_temp.als('B');
 select pg_temp.check(public.second_proposal((select id from public.proposals where kind = 'nickname')) = 'passed',
   'Vorschlag + Unterstützung (2 von 2) → bestätigt');
 select pg_temp.check((select nickname from public.profiles where display_name = 'Dani') = 'Navi', 'Spitzname gesetzt');
+select pg_temp.als('D');
+select pg_temp.check((select count(*) from public.proposals where kind = 'nickname') = 1, 'Feststehender Spitzname ist für Dani sichtbar');
+select pg_temp.als('B');
 
 
 -- 9) Organisator: jederzeit übernehmbar, und man ist dann angemeldet
