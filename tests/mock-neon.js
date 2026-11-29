@@ -128,6 +128,8 @@
     var F = d.karte_der_woche_fuer.filter(function (f) { return f.woche == w.woche });
     return w.woche < mo || !F.length || F.some(function (f) { return f.member_id == me() });
   }
+  // Spiegel von spitzname_verdeckt: Die Person selbst sieht ihren Spitznamen erst, wenn er feststeht
+  function spitznameVerdeckt(d, p) { return !!(p && p.kind == "nickname" && p.target_id == me() && p.status != "passed") }
   function reiseDabei(d, trip) { return d.trip_participants.some(function (p) { return p.trip_id == trip && p.member_id == me() }) }
   function videoSichtbar(d, k) { return admin(d) || k.created_by == me() || d.video_ziehungen.some(function (z) { return z.karte_id == k.id && z.member_id == me() }) }
   function pkMatch(t, a, b) { var k = PK[t] || ["id"]; return k.every(function (c) { return a[c] == b[c] }) }
@@ -221,7 +223,7 @@
     if (t == "app_status" && q.op == "select") return Promise.resolve(shape(q, d.app_status.filter(function (r) { return match(q, r) })));
     if (!u) return fail("JWT expired");
     if (!d[t]) return fail('relation "public.' + t + '" does not exist');
-    if (q.op == "select") return Promise.resolve(shape(q, member(d) ? d[t].filter(function (r) { return match(q, r) && (t != "video_karten" || videoSichtbar(d, r)) && (t != "karte_der_woche" || kdwSichtbar(d, r)) && (t != "trip_photos" || r.als_karte || reiseDabei(d, r.trip_id)) && (t != "design_umfrage" || r.member_id == me() || admin(d)) }) : []));
+    if (q.op == "select") return Promise.resolve(shape(q, member(d) ? d[t].filter(function (r) { return match(q, r) && (t != "video_karten" || videoSichtbar(d, r)) && (t != "karte_der_woche" || kdwSichtbar(d, r)) && (t != "trip_photos" || r.als_karte || reiseDabei(d, r.trip_id)) && (t != "design_umfrage" || r.member_id == me() || admin(d)) && (t != "proposals" || !spitznameVerdeckt(d, r)) && (t != "ballots" || !spitznameVerdeckt(d, d.proposals.find(function (p) { return p.id == r.proposal_id }))) }) : []));
     if (d.app_status[0].maintenance) return fail("Datenbank nicht erreichbar");
     if (!member(d) || READONLY.indexOf(t) >= 0) return RLS(t);
     var own = OWNER[t], out = [];
@@ -402,10 +404,16 @@
       if (p.proposed_by == u || p.target_id == u) throw "Die zweite Unterstützung muss von jemand anderem kommen";
       p.seconded_by = u; ballot(d, p.id, u, true); return resolve(d, p);
     },
+    mein_spitzname: function (d, u) {
+      return d.proposals.filter(function (p) { return p.kind == "nickname" && p.target_id == u && p.status == "open" }).map(function (p) {
+        var V = eligible(d, p), B = d.ballots.filter(function (b) { return b.proposal_id == p.id && V.indexOf(b.voter_id) >= 0 });
+        return { unterstuetzt: !!p.seconded_by, ja: B.filter(function (b) { return b.vote }).length, nein: B.filter(function (b) { return !b.vote }).length, total: V.length, noetig: Math.ceil(V.length * 2 / 3) };
+      });
+    },
     cast_ballot: function (d, u, a) {
       var p = d.proposals.find(function (x) { return x.id == a.p_proposal });
       if (!p || p.status != "open") throw "Die Abstimmung ist abgeschlossen";
-      if (p.kind == "nickname" && !p.seconded_by) throw "Erst braucht es eine zweite Unterstützung";
+      if (p.kind == "nickname" && !p.seconded_by && a.p_yes) throw "Erst braucht es eine zweite Unterstützung";
       if (p.kind == "strafe" && Date.now() - new Date(p.created_at).getTime() > 7 * 864e5) return resolve(d, p);   // abgelaufen
       if (eligible(d, p).indexOf(u) < 0) throw "Du bist für diese Abstimmung nicht stimmberechtigt";
       ballot(d, p.id, u, !!a.p_yes); return resolve(d, p);
@@ -418,7 +426,7 @@
     if (fn != "me" && !member(d)) return fail("Nur Mitglieder");
     if (fn == "me" && window.__mg_warten) return new Promise(function (ok2) { window.__mg_weiter = function () { window.__mg_warten = false; ok2(rpc(fn, a)) } });
     // Nur lesende Funktionen melden keine Änderung (sonst lädt die App endlos neu)
-    if (fn == "video_bestand" || fn == "video_ziehbar" || fn == "reise_fotos") return ok(RPC[fn](d, u, a || {}));
+    if (fn == "video_bestand" || fn == "video_ziehbar" || fn == "reise_fotos" || fn == "mein_spitzname") return ok(RPC[fn](d, u, a || {}));
     try { var r = RPC[fn](d, u, a || {}); save(d); notify(); return ok(r === undefined ? null : r) } catch (e) { return fail(String(e.message || e)) }
   }
 

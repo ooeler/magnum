@@ -192,6 +192,7 @@ function lsGet(k) { try { return localStorage.getItem(k) } catch (e) { return nu
 function lsSet(k, v) { try { localStorage.setItem(k, v) } catch (e) {} }
 function esc(s) { return String(s == null ? "" : s).replace(/[&<>"']/g, function (c) { return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c] }) }
 var NOW_AB = null; // nur für boardVorher(): die Rangliste kurz vor dem letzten Anlass
+var MSN = [];   // eigene offene Spitznamen-Abstimmungen, nur Zahlen (mein_spitzname)
 function now() { return NOW_AB != null ? NOW_AB : Date.now() }
 function uid() { return ME && ME.id }
 function localDay(iso) { var d = new Date(iso); return d.getFullYear() + "-" + String(d.getMonth() + 1).padStart(2, "0") + "-" + String(d.getDate()).padStart(2, "0") }
@@ -512,9 +513,10 @@ function loadAll() {
     PRF = pr(uid());
     // Wie viele Videokarten es gibt, auch die verdeckten
     sb.rpc("reise_fotos").then(function (r) { RF = {}; (r.data || []).forEach(function (x) { RF[x.trip_id] = x.anzahl }); if (OV && OV.t == "trip") render() });
-    return Promise.all([sb.rpc("video_bestand"), sb.rpc("video_ziehbar")]).then(function (a) {
+    return Promise.all([sb.rpc("video_bestand"), sb.rpc("video_ziehbar"), sb.rpc("mein_spitzname")]).then(function (a) {
       if (a[0] && !a[0].error) VB = Number(a[0].data) || 0;
       if (a[1] && !a[1].error) VZ = Number(a[1].data) || 0;
+      if (a[2] && !a[2].error) MSN = a[2].data || [];
     });
   });
 }
@@ -1264,8 +1266,15 @@ function nickname(p) {
   var t0 = { kind: "nickname", target_id: p.id, id: "_" }, tt = tally(t0);
   var h = '<section class="card" aria-label="Spitzname"><div class="row sb"><span class="lbl">Spitzname</span><span class="mid" style="color:var(--ac)">' + (p.nickname ? "«" + esc(p.nickname) + "»" : "noch keiner") + "</span></div>" +
     '<span class="xs mu">Vorschlag + zweite Unterstützung, dann ⅔ der Stimmen: ' + tt.need + " von " + tt.total + ". Die Person selbst stimmt nicht mit.</span>";
+  if (self) {
+    if (!MSN.length) return h + '<span class="sm mu">Deinen Spitznamen vergeben die anderen.</span></section>';
+    return h + '<span class="sm b" data-test="nickgeheim">' + (MSN.length == 1 ? "Für dich ist ein Spitzname vorgeschlagen." : "Für dich sind " + MSN.length + " Spitznamen vorgeschlagen.") + "</span>" +
+      '<span class="xs mu">Welcher und wer ihn unterstützt, bleibt geheim, bis er feststeht.</span>' + MSN.map(function (x) {
+        if (!x.unterstuetzt) return '<span class="sm" data-test="nickzahl">Braucht noch eine zweite Unterstützung.</span>';
+        return '<div class="bar teal"><i style="width:' + Math.min(100, Math.round(100 * x.ja / Math.max(1, x.noetig))) + '%"></i></div><span class="sm b" data-test="nickzahl">Ja ' + x.ja + " · Nein " + x.nein + " · offen " + (x.total - x.ja - x.nein) + " · nötig " + x.noetig + "</span>";
+      }).join("") + "</section>";
+  }
   if (!open) {
-    if (self) return h + '<span class="sm mu">Deinen Spitznamen vergeben die anderen.</span></section>';
     return h + '<form class="row" data-s="nick" data-id="' + p.id + '"><input class="t" data-k="nick' + p.id + '" value="' + esc(v("nick" + p.id)) + '" placeholder="Spitzname vorschlagen" maxlength="40" aria-label="Spitzname vorschlagen"><button class="btn"' + (v("nick" + p.id).trim() ? "" : " disabled") + ">Vorschlagen</button></form></section>";
   }
   if (!open.seconded_by) {
@@ -1691,8 +1700,34 @@ function neueAnlaesse() {
   });
   return L;
 }
+// Spitznamen-Vorschläge beim Öffnen als Abstimmung: «Unterstütze ich», «Ablehnen» oder «Vote später» (kommt nach 7 Tagen wieder)
+var NICK_SPAETER = "mg_nick_spaeter_", NICK_TAGE = 7;
+function nickOffen() {
+  var me = uid();
+  return D.proposals.filter(function (p) {
+    if (p.kind != "nickname" || p.status != "open" || p.target_id == me || p.proposed_by == me || p.seconded_by == me) return false;
+    if (D.ballots.some(function (b) { return b.proposal_id == p.id && b.voter_id == me })) return false;
+    var s = Number(lsGet(NICK_SPAETER + p.id)) || 0;
+    return now() - s >= NICK_TAGE * 864e5;
+  }).sort(function (a, b) { return a.created_at < b.created_at ? -1 : 1 }).map(function (p) { return p.id });
+}
+function nickSheet() {
+  var p = D.proposals.find(function (x) { return x.id == SH.items[0] });
+  if (!p || nickOffen().indexOf(p.id) < 0) { nickWeiter(); return SH ? sheet() : "" }
+  var t = tally(p), rest = SH.items.length - 1;
+  return '<div id="sh"><section role="dialog" aria-modal="true" aria-label="Spitzname abstimmen" data-test="nick-popup"><span class="lbl">Abstimmung · Spitzname</span>' +
+    '<span class="big">«' + esc(p.value) + "»</span><span>für <b>" + esc(nm(p.target_id)) + "</b></span>" +
+    '<span class="sm mu">Vorgeschlagen von ' + esc(nm(p.proposed_by)) + (p.seconded_by ? ", unterstützt von " + esc(nm(p.seconded_by)) + " · Ja " + t.yes + " · Nein " + t.no + " · nötig " + t.need : " · braucht noch eine zweite Unterstützung") + "</span>" +
+    '<span class="xs mu">' + esc(first(p.target_id)) + " sieht nicht, welcher Spitzname es ist und wer ihn unterstützt.</span>" +
+    '<div class="g2"><button class="btn teal" data-a="nickja" data-id="' + p.id + '">Unterstütze ich</button><button class="btn ghost" data-a="nicknein" data-id="' + p.id + '">Ablehnen</button></div>' +
+    '<button class="btn link" data-a="nickspaeter" data-id="' + p.id + '">Vote später' + (rest ? " · noch " + rest + " weitere" : "") + "</button></section></div>";
+}
+function nickWeiter(ohne) {
+  var L = nickOffen().filter(function (id) { return id != ohne });
+  SH = L.length ? { t: "nick", items: L } : umfrageFaellig() ? { t: "umfrage" } : null;
+}
 function umfrageFaellig() { return !D.design_umfrage.some(function (x) { return x.member_id == uid() }) }
-function neuWeiter(rest) { SH = rest && rest.length ? { t: "neu", items: rest } : umfrageFaellig() ? { t: "umfrage" } : null }
+function neuWeiter(rest) { if (rest && rest.length) SH = { t: "neu", items: rest }; else nickWeiter() }
 function neuSheet() {
   var me = uid(), L = SH.items.map(function (it) { var x = (it.t == "trip" ? D.trips : D.events).find(function (y) { return y.id == it.id }); return x && { t: it.t, x: x } }).filter(Boolean);
   if (!L.length) { neuWeiter(); return SH ? sheet() : "" }
@@ -1719,6 +1754,7 @@ function neuSheet() {
 function sheet() {
   if (SH.t == "neu") return neuSheet();
   if (SH.t == "umfrage") return umfrageSheet();
+  if (SH.t == "nick") return nickSheet();
   if (SH.t == "party") {
     var g = "";
     for (var i = 0; i < 10; i++) g += '<span class="gx" style="top:' + (120 + (i * 53) % 420) + "px;--dx:" + (3.2 + (i % 4) * 0.9) + "s;--d:" + (-i * 0.7) + 's"><span class="gy" style="--dy:' + (0.9 + (i % 3) * 0.25) + "s;--d2:" + (-i * 0.3) + 's"><svg width="44" height="70" viewBox="0 0 44 70" aria-hidden="true" fill="none"><path d="M6 4h32c0 16-5 26-16 26S6 20 6 4z" fill="#F3EBDD" fill-opacity="0.18" stroke="#F3EBDD" stroke-width="2.5" stroke-linejoin="round"/><path d="M8.5 13h27c-1.5 9-6 15-13.5 15S10 22 8.5 13z" fill="#B3243A"/><path d="M22 30v28M12 66h20" stroke="#F3EBDD" stroke-width="2.5" stroke-linecap="round"/></svg></span></span>';
@@ -1767,6 +1803,13 @@ var ACT = {
   },
   umspaeter: function () { SH = null; render() },
   neuspaeter: function () { neuWeiter(); render() },
+  nickja: function (d) {
+    var p = D.proposals.find(function (x) { return x.id == d.id });
+    if (p && p.seconded_by) ACT.vote({ id: d.id, v: "1" }); else ACT.second({ id: d.id });
+    nickWeiter(d.id); render();
+  },
+  nicknein: function (d) { ACT.vote({ id: d.id, v: "0" }); nickWeiter(d.id); render() },
+  nickspaeter: function (d) { lsSet(NICK_SPAETER + d.id, String(now())); nickWeiter(d.id); render() },
   neudabei: function (d) {
     var rest = SH && SH.items ? SH.items.filter(function (x) { return !(x.t == d.t && x.id == d.id) }) : [];
     if (d.t == "trip") ACT.tripzu({ id: d.id }); else ACT.rsvp({ id: d.id, v: "in" });   // rsvp setzt SH zurück
@@ -2268,7 +2311,7 @@ function start() {
     if (INVITE && INVITE.state != "bad") { INVITE = null; history.replaceState(null, "", location.pathname + location.search) }
     READY = false; render();
     setTimeout(function () {
-      sb.rpc("me").then(function (r) { PREV = r.data && r.data.prev_seen; return sb.rpc("magnum_termine") }).then(function () { return loadAll() }).then(function () { READY = true; var neu = neueAnlaesse(); if (neu.length) { SH = { t: "neu", items: neu }; lsSet(BEISPIEL, "1") } else if (umfrageFaellig()) SH = { t: "umfrage" }; render(); pushAbgleich(); dankHinweis(); loadInvites() });
+      sb.rpc("me").then(function (r) { PREV = r.data && r.data.prev_seen; return sb.rpc("magnum_termine") }).then(function () { return loadAll() }).then(function () { READY = true; var neu = neueAnlaesse(); if (neu.length) { SH = { t: "neu", items: neu }; lsSet(BEISPIEL, "1") } else neuWeiter(); render(); pushAbgleich(); dankHinweis(); loadInvites() });
     }, 0);
   });
   render();
