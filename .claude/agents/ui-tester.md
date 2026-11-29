@@ -79,3 +79,4 @@ Pro Fund: Schritte, erwartet, tatsächlich, Schwere. Am Schluss, was du geprüft
 - Reisen: Wer sich von einer Reise abgemeldet hat, sieht auf der Karte «abgemeldet» (rot) statt «Details», nach der Reise «warst nicht dabei».
 - Admin, vergangener Anlass, «Anwesenheit nachtragen»: Je Mitglied ein Badge (Dabei, Virtuell, Abgemeldet, Unsicher; Organisator ohne Antwort: «Organisator»), oben die Summe. Tipp aufs Badge zeigt die vier Möglichkeiten und «Abbrechen»; die Wahl speichert sofort.
 - Admin, vergangener Anlass bis 14 Tage zurück: Im Fahrservice «Fahrten nachtragen»: Fahrer wählen, Richtung, Plätze; danach Mitfahrer per Auswahl eintragen. Älter als 14 Tage: nur der Hinweis. Mitglieder sehen nach dem Folgetag weiterhin nur den Hinweis.
+- Statistik ganz unten: «Benachrichtigungen» und darunter «Rechte des Administrators», beide standardmässig eingeklappt. Die Rechte zeigen, wer Administrator ist, was er darf und was auch er nicht kann.
