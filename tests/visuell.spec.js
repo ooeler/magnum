@@ -71,6 +71,9 @@ test.beforeEach(async ({ page }) => {
       localStorage.setItem("mg_als_mitglied", "0");
       localStorage.setItem("mg_push", "0");
       localStorage.removeItem("mg_fb_dank");
+      // Popups beim Öffnen (#sh) verdecken sonst die Reiter: Beispiel-Reise «Baden» schon gesehen, Spitzname-Abstimmung «Vote später»
+      localStorage.setItem("mg_bsp_baden", "1");
+      localStorage.setItem("mg_nick_spaeter_p-nick", String(9e15));
     } catch (e) {}
   });
   // Kartenkacheln nie aus dem Netz laden (abgedeckt, aber so bleibt der Test offline und schnell)
