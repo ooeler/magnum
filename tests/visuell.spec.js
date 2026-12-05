@@ -71,6 +71,8 @@ test.beforeEach(async ({ page }) => {
       localStorage.setItem("mg_als_mitglied", "0");
       localStorage.setItem("mg_push", "0");
       localStorage.removeItem("mg_fb_dank");
+      // Abstimmungs-Popup zum Spitznamen (Testdaten p-nick) auf «Vote später»: Die Bilder zeigen die Seiten, nicht das Popup
+      localStorage.setItem("mg_nick_spaeter_p-nick", "99999999999999");
       // Popups beim Öffnen (#sh) verdecken sonst die Reiter: Beispiel-Reise «Baden» schon gesehen, Spitzname-Abstimmung «Vote später»
       localStorage.setItem("mg_bsp_baden", "1");
       localStorage.setItem("mg_nick_spaeter_p-nick", String(9e15));
