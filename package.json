@@ -16,19 +16,19 @@
     "test:visuell": "bash scripts/visuell.sh"
   },
   "dependencies": {
-    "@neon/config": "1.14.8",
-    "@neon/env": "2.1.11",
+    "@neon/config": "1.14.17",
+    "@neon/env": "2.1.20",
     "@tesseract.js-data/deu": "1.0.0",
     "tesseract.js": "7.0.0",
     "tesseract.js-core": "7.0.0"
   },
   "devDependencies": {
-    "@aws-sdk/client-s3": "3.1178.0",
-    "@aws-sdk/s3-request-presigner": "3.1178.0",
+    "@aws-sdk/client-s3": "3.1184.0",
+    "@aws-sdk/s3-request-presigner": "3.1184.0",
     "@neon/functions": "0.11.0",
-    "@playwright/test": "1.65.1",
+    "@playwright/test": "1.65.2",
     "hono": "4.13.23",
-    "jose": "6.2.18",
+    "jose": "6.2.19",
     "leaflet": "1.9.4",
     "pg": "8.23.1",
     "web-push": "4.0.0"
