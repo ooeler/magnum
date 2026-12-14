@@ -27,7 +27,7 @@
     "@aws-sdk/s3-request-presigner": "3.1189.0",
     "@neon/functions": "0.11.0",
     "@playwright/test": "1.66.0",
-    "hono": "4.13.23",
+    "hono": "5.0.1",
     "jose": "6.3.1",
     "leaflet": "1.9.4",
     "pg": "8.23.1",
