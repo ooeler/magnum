@@ -1128,12 +1128,14 @@ function strafen(e) {
   }
   return h + "</section>";
 }
-function sacceri(tr, part) {
-  var me = uid(), p = D.proposals.filter(function (x) { return x.kind == "sacceri" && x.trip_id == tr.id }).sort(function (a, b) { return a.created_at < b.created_at ? 1 : -1 });
+// Ein Sacceri pro Reise oder pro Anlass (ev = true: Anlass, abgestimmt von den übrigen Anwesenden)
+function sacceri(tr, part, ev) {
+  var leute = ev ? "Anwesenden" : "Mitreisenden";
+  var me = uid(), p = D.proposals.filter(function (x) { return x.kind == "sacceri" && (ev ? x.event_id == tr.id : x.trip_id == tr.id) }).sort(function (a, b) { return a.created_at < b.created_at ? 1 : -1 });
   var open = p.filter(function (x) { return x.status == "open" })[0], last = p.filter(function (x) { return x.status == "rejected" })[0];
   var tot = open ? tally(open).total : Math.max(0, part.length - 1);
   var h = '<section class="card gold" aria-label="Auszeichnung De Sacceri"><div class="row"><svg width="26" height="26" viewBox="0 0 26 26" aria-hidden="true" fill="none" stroke="#E8B95A" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"><path d="M7 3h12v6a6 6 0 0 1-12 0z"/><path d="M7 5H3c0 4 2 6 4 6M19 5h4c0 4-2 6-4 6M13 15v4M8 23h10M10 19h6"/></svg>' +
-    '<div class="col" style="gap:1px"><span class="b" style="font-size:15px">Auszeichnung «De Sacceri»</span><span class="sm mu">Antrag durch ein Mitglied · ⅔ der übrigen Mitreisenden: ' + Math.ceil(tot * 2 / 3) + " von " + tot + " Stimmen</span></div></div>";
+    '<div class="col" style="gap:1px"><span class="b" style="font-size:15px">Auszeichnung «De Sacceri»</span><span class="sm mu">' + (ev ? "Einer pro Abend · " : "") + "Antrag durch ein Mitglied · ⅔ der übrigen " + leute + ": " + Math.ceil(tot * 2 / 3) + " von " + tot + " Stimmen</span></div></div>";
   if (tr.sacceri_id) {
     var w = p.filter(function (x) { return x.status == "passed" })[0];
     return h + '<div class="tile" style="align-items:center;text-align:center;padding:16px"><span class="lbl">Ausgezeichnet</span><b style="font-size:28px;color:var(--ac)" data-test="sacceri">' + esc(nm(tr.sacceri_id)) + "</b>" + (w ? "<span>mit " + w.yes_weight + " von " + w.total_weight + " Stimmen</span>" : "") + "</div></section>";
@@ -1143,13 +1145,13 @@ function sacceri(tr, part) {
     h += '<div class="tile" style="padding:12px"><span class="lbl">Abstimmung läuft</span><b style="font-size:22px">' + esc(nm(open.target_id)) + "</b><span>beantragt von " + esc(nm(open.proposed_by)) + "</span></div>" +
       '<div class="bar teal" style="height:10px"><i style="width:' + Math.min(100, Math.round(100 * t.yes / Math.max(1, t.need))) + '%"></i></div><span class="sm b" data-test="tally">Ja ' + t.yes + " · Nein " + t.no + " · offen " + t.open + " · nötig " + t.need + "</span>" + voteChips(t);
     if (t.voters.indexOf(me) >= 0 && mine == null) h += '<div class="g2"><button class="btn teal" data-a="vote" data-id="' + open.id + '" data-v="1">Ja, verdient</button><button class="btn ghost" data-a="vote" data-id="' + open.id + '" data-v="0">Nein</button></div>';
-    else h += '<span class="sm mu">' + (open.target_id == me ? "Über dich stimmen die anderen Mitreisenden ab." : t.voters.indexOf(me) < 0 ? "Nur Mitreisende stimmen ab." : "Deine Stimme ist abgegeben. Warten auf die anderen.") + "</span>";
+    else h += '<span class="sm mu">' + (open.target_id == me ? "Über dich stimmen die anderen " + leute + " ab." : t.voters.indexOf(me) < 0 ? "Nur " + (ev ? "Anwesende" : "Mitreisende") + " stimmen ab." : "Deine Stimme ist abgegeben. Warten auf die anderen.") + "</span>";
     return h + "</section>";
   }
   if (last) h += '<span class="sm" style="color:var(--orange)">Letzter Antrag für ' + esc(nm(last.target_id)) + " abgelehnt (" + last.yes_weight + " von " + last.total_weight + " Stimmen).</span>";
   var cand = part.filter(function (x) { return x != me });
-  if (!cand.length) return h + '<span class="sm mu">Sobald jemand mitreist, kann die Auszeichnung beantragt werden.</span></section>';
-  return h + '<form class="col" data-s="sacceri" data-id="' + tr.id + '" style="gap:10px"><label class="f">Wen schlägst du vor?<select class="t" data-k="sacPick">' + memberOptions(v("sacPick"), function (x) { return cand.indexOf(x.id) >= 0 }, "– Mitreisende wählen –") + "</select></label>" +
+  if (!cand.length) return h + '<span class="sm mu">' + (ev ? "Sobald jemand dabei ist" : "Sobald jemand mitreist") + ", kann die Auszeichnung beantragt werden.</span></section>";
+  return h + '<form class="col" data-s="sacceri" data-id="' + tr.id + '"' + (ev ? ' data-art="event"' : "") + ' style="gap:10px"><label class="f">Wen schlägst du vor?<select class="t" data-k="sacPick">' + memberOptions(v("sacPick"), function (x) { return cand.indexOf(x.id) >= 0 }, ev ? "– Anwesende wählen –" : "– Mitreisende wählen –") + "</select></label>" +
     '<button class="btn"' + (v("sacPick") ? "" : " disabled") + ">Auszeichnung beantragen</button></form></section>";
 }
 
@@ -1590,6 +1592,7 @@ function eventView(e) {
     (U.length ? '<div class="col" data-test="unsicher"><span class="lbl">Unsicher (' + U.length + ')</span><div class="chips">' + U.map(function (m) { return '<span class="chip">' + esc(nm(m)) + "</span>" }).join("") + "</div></div>" : "") +
     (R.length ? "" : '<span class="empty">Noch niemand angemeldet.</span>') + "</section>";
   h += gaesteBox("event", e.id) + strafen(e);
+  if (!e.archiv && localDay(e.starts_at) <= today()) h += sacceri(e, anwesende(e), true);   // Sacceri des Abends, ab dem Anlasstag
   // Magnums des Abends mit Gasttrinkern pro Magnum
   var M = D.magnums.filter(function (m) { return m.event_id == e.id }).sort(function (a, b) { return a.created_at < b.created_at ? -1 : 1 });
   var gAll = D.magnum_guests.filter(function (g) { return M.some(function (m) { return m.id == g.magnum_id }) });
@@ -2092,7 +2095,9 @@ var SUBMIT = {
       if (r && r.error) return; UI.stWer = UI.stGrund = UI.stPunkte = UI.strafeOffen = null; render();
     });
   },
-  sacceri: function (f) { var t = v("sacPick"); if (!t) return; after(pushAnstoss(sb.rpc("propose_sacceri", { p_trip: f.getAttribute("data-id"), p_target: t })), "Antrag gestellt: " + nm(t) + " als De Sacceri").then(function () { UI.sacPick = null; render() }) },
+  sacceri: function (f) {
+    var t = v("sacPick"), id = f.getAttribute("data-id"); if (!t) return;
+    after(pushAnstoss(f.getAttribute("data-art") == "event" ? sb.rpc("propose_sacceri_anlass", { p_event: id, p_target: t }) : sb.rpc("propose_sacceri", { p_trip: id, p_target: t })), "Antrag gestellt: " + nm(t) + " als De Sacceri").then(function () { UI.sacPick = null; render() }) },
   nick: function (f) {
     var id = f.getAttribute("data-id"), n = v("nick" + id).trim(); if (!n) return;
     after(sb.rpc("propose_nickname", { p_target: id, p_nick: n }), "«" + n + "» vorgeschlagen · wartet auf eine zweite Unterstützung").then(function () { UI["nick" + id] = null; render() });

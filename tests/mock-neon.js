@@ -234,7 +234,7 @@
         if (own && r[own] == null) r[own] = u;
         if (own && r[own] != u && !(admin(d) && (t == "rides" || t == "ride_passengers"))) return RLS(t);
         if (t == "rides" && !ex && admin(d) && tag(eventOf(d, r.event_id).starts_at) < day(-14)) return fail("Fahrten nachtragen geht nur bis 14 Tage nach dem Anlass");
-        if (t == "trips" && r.sacceri_id) return RLS(t);
+        if ((t == "trips" || t == "events") && r.sacceri_id) return RLS(t);
         if (t == "video_karten" && String(r.path || "").indexOf("videos/" + u + "/") != 0) return RLS(t);
         if (t == "card_members" && !(admin(d) || d.cards.some(function (c) { return c.id == r.card_id && c.created_by == u }))) return RLS(t);
         if (t == "rsvps" && "redeemed" in r) return fail("permission denied for table rsvps", "42501");
@@ -302,6 +302,7 @@
       Object.assign(p, { status: "passed", yes_weight: yes, total_weight: tot, decided_at: new Date().toISOString() });
       if (p.kind == "strafe") { var ev = d.events.find(function (x) { return x.id == p.event_id }); d.posts.push({ id: uuid(), author_id: p.target_id, text: "kassiert eine Strafe (" + ev.title + "): −" + p.punkte + " Punkte und eine Magnum für die Kasse.", created_at: new Date().toISOString() }); (d.push_queue = d.push_queue || []).push({ titel: "Strafe ausgesprochen", text: ev.title + ": " + p.grund, an: p.target_id }) }
       else if (p.kind == "nickname") { d.profiles.find(function (x) { return x.id == p.target_id }).nickname = p.value; d.posts.push({ id: uuid(), author_id: p.target_id, text: "heisst ab jetzt «" + p.value + "».", created_at: new Date().toISOString() }) }
+      else if (p.event_id) { var ev2 = d.events.find(function (x) { return x.id == p.event_id }); ev2.sacceri_id = p.target_id; d.posts.push({ id: uuid(), author_id: p.target_id, text: "ist De Sacceri des Abends " + ev2.title + "!", created_at: new Date().toISOString() }) }
       else { var tr = d.trips.find(function (x) { return x.id == p.trip_id }); tr.sacceri_id = p.target_id; d.posts.push({ id: uuid(), author_id: p.target_id, text: "ist De Sacceri der Reise " + tr.title + "!", created_at: new Date().toISOString() }) }
       return "passed";
     }
@@ -389,6 +390,21 @@
       var p = { id: uuid(), kind: "sacceri", target_id: a.p_target, trip_id: a.p_trip, value: null, proposed_by: u, seconded_by: null, voters: d.trip_participants.filter(function (t) { return t.trip_id == a.p_trip }).map(function (t) { return t.member_id }), status: "open", created_at: new Date().toISOString() };
       d.proposals.push(p);
       if (d.trip_participants.some(function (t) { return t.trip_id == a.p_trip && t.member_id == u })) ballot(d, p.id, u, true);
+      resolve(d, p); return p.id;
+    },
+    propose_sacceri_anlass: function (d, u, a) {
+      var e = d.events.find(function (x) { return x.id == a.p_event }); if (!e) throw "Anlass nicht gefunden";
+      if (tag(e.starts_at) > day(0)) throw "Den Sacceri gibt es erst am Anlass selbst";
+      if (e.archiv) throw "Archiv-Anlässe haben keinen Sacceri";
+      if (e.sacceri_id) throw "Dieser Anlass hat schon einen Sacceri";
+      if (a.p_target == u) throw "Du kannst dich nicht selbst auszeichnen";
+      var dabei = d.rsvps.filter(function (r) { return r.event_id == e.id && r.status == "in" }).map(function (r) { return r.member_id });
+      if (e.organizer_id && dabei.indexOf(e.organizer_id) < 0) dabei.push(e.organizer_id);
+      if (dabei.indexOf(a.p_target) < 0) throw "Nur Anwesende können ausgezeichnet werden";
+      if (d.proposals.some(function (p) { return p.kind == "sacceri" && p.event_id == e.id && p.status == "open" })) throw "Für diesen Anlass läuft schon eine Abstimmung";
+      var p = { id: uuid(), kind: "sacceri", target_id: a.p_target, trip_id: null, event_id: e.id, value: null, proposed_by: u, seconded_by: null, voters: dabei, status: "open", yes_weight: null, total_weight: null, created_at: new Date().toISOString(), decided_at: null };
+      d.proposals.push(p);
+      if (dabei.indexOf(u) >= 0) ballot(d, p.id, u, true);
       resolve(d, p); return p.id;
     },
     propose_nickname: function (d, u, a) {

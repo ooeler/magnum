@@ -237,12 +237,15 @@ alter table public.events add column if not exists ortschaft text check (length(
 -- Archiv: nachgetragene Abende ohne Anwesenheiten (z. B. aus dem alten WhatsApp-Chat). Sie stehen in der Liste und auf der
 -- Karte, zählen aber nicht für Punkte, Streak, Duell und Statistik.
 alter table public.events add column if not exists archiv boolean not null default false;
+-- Sacceri des Abends: wie bei Reisen nur per Abstimmung (propose_sacceri_anlass), einer pro Anlass
+alter table public.events add column if not exists sacceri_id uuid references public.profiles(id) on delete set null;
 
 -- Keine erfundenen Anlässe in der Vergangenheit, der Organisator kommt nur über claim_organizer.
 -- Vergangenes trägt der Admin nach.
 create or replace function public.check_event() returns trigger
 language plpgsql security definer set search_path = public as $$
 begin
+  if public.uid() is not null and tg_op = 'INSERT' and new.sacceri_id is not null then raise exception 'Der Sacceri kommt nur per Abstimmung'; end if;
   if public.uid() is null or public.is_admin() then return new; end if;
   if tg_op = 'INSERT' and new.organizer_id is not null then raise exception 'Der Organisator trägt sich selbst ein'; end if;
   if (tg_op = 'INSERT' or new.starts_at is distinct from old.starts_at)
@@ -690,6 +693,18 @@ alter table public.proposals add constraint proposals_status_check check (status
 alter table public.proposals drop constraint if exists strafe_angaben;
 alter table public.proposals add constraint strafe_angaben check (kind <> 'strafe' or (event_id is not null and punkte between 5 and 100 and length(trim(coalesce(grund, ''))) between 1 and 200));
 create unique index if not exists one_open_strafe on public.proposals (event_id, target_id) where status = 'open' and kind = 'strafe';
+-- Sacceri gibt es pro Reise oder pro Anlass (genau eins von beiden). Die alte Bedingung «nur Reise» hat keinen Namen.
+do $$
+declare c text;
+begin
+  for c in select conname from pg_constraint where conrelid = 'public.proposals'::regclass and contype = 'c'
+             and pg_get_constraintdef(oid) ilike '%sacceri%' and pg_get_constraintdef(oid) not ilike '%event_id%' and conname <> 'proposals_kind_check' loop
+    execute format('alter table public.proposals drop constraint %I', c);
+  end loop;
+end $$;
+alter table public.proposals drop constraint if exists sacceri_ziel;
+alter table public.proposals add constraint sacceri_ziel check (kind <> 'sacceri' or num_nonnulls(trip_id, event_id) = 1);
+create unique index if not exists one_open_sacceri_anlass on public.proposals (event_id) where status = 'open' and kind = 'sacceri';
 
 -- Anwesend: zugesagt (nicht virtuell) oder Organisator
 create or replace function public.anwesende(p_event uuid) returns uuid[]
@@ -755,6 +770,10 @@ begin
       values (p.target_id, 'kassiert eine Strafe (' || v_trip || '): −' || p.punkte || ' Punkte und eine Magnum für die Kasse.');
       insert into public.push_queue (titel, text, an)
       values ('Strafe ausgesprochen', v_trip || ': ' || p.grund || ' · −' || p.punkte || ' Punkte und eine Magnum für die Kasse. Prost!', p.target_id);
+    elsif p.event_id is not null then
+      update public.events set sacceri_id = p.target_id where id = p.event_id;
+      select title into v_trip from public.events where id = p.event_id;
+      insert into public.posts (author_id, text) values (p.target_id, 'ist De Sacceri des Abends ' || v_trip || '!');
     else
       update public.trips set sacceri_id = p.target_id where id = p.trip_id;
       select title into v_trip from public.trips where id = p.trip_id;
@@ -785,6 +804,35 @@ begin
   values ('sacceri', p_target, p_trip, public.uid(), array(select member_id from public.trip_participants where trip_id = p_trip))
   returning id into v_id;
   if exists (select 1 from public.trip_participants where trip_id = p_trip and member_id = public.uid()) then
+    insert into public.ballots (proposal_id, voter_id, vote) values (v_id, public.uid(), true);
+  end if;
+  perform public.resolve_proposal(v_id);
+  return v_id;
+end $$;
+
+-- Sacceri eines Anlasses beantragen: ab dem Anlasstag, nur für Anwesende (zugesagt oder Organisator), einer pro Anlass.
+-- Es stimmen die übrigen Anwesenden ab (⅔). Wer beantragt und dabei war, stimmt mit Ja.
+create or replace function public.propose_sacceri_anlass(p_event uuid, p_target uuid) returns uuid
+language plpgsql security definer set search_path = public as $$
+declare v_id uuid; v_tag date; v_archiv boolean; v_sac uuid; v_dabei uuid[];
+begin
+  if not public.is_member() then raise exception 'Nur Mitglieder'; end if;
+  select (starts_at at time zone 'Europe/Zurich')::date, archiv, sacceri_id into v_tag, v_archiv, v_sac from public.events where id = p_event;
+  if v_tag is null then raise exception 'Anlass nicht gefunden'; end if;
+  if v_tag > public.heute() then raise exception 'Den Sacceri gibt es erst am Anlass selbst'; end if;
+  if v_archiv then raise exception 'Archiv-Anlässe haben keinen Sacceri'; end if;
+  if v_sac is not null then raise exception 'Dieser Anlass hat schon einen Sacceri'; end if;
+  if p_target = public.uid() then raise exception 'Du kannst dich nicht selbst auszeichnen'; end if;
+  v_dabei := public.anwesende(p_event);
+  if not (p_target = any(v_dabei)) then raise exception 'Nur Anwesende können ausgezeichnet werden'; end if;
+  begin
+    insert into public.proposals (kind, target_id, event_id, proposed_by, voters)
+    values ('sacceri', p_target, p_event, public.uid(), v_dabei)
+    returning id into v_id;
+  exception when unique_violation then
+    raise exception 'Für diesen Anlass läuft schon eine Abstimmung';
+  end;
+  if public.uid() = any(v_dabei) then
     insert into public.ballots (proposal_id, voter_id, vote) values (v_id, public.uid(), true);
   end if;
   perform public.resolve_proposal(v_id);
@@ -988,7 +1036,9 @@ begin
   if new.status <> 'open' then return new; end if;
   if new.kind = 'sacceri' and tg_op = 'INSERT' then
     v_titel := 'Neue Abstimmung: De Sacceri';
-    v_text := public.push_name(new.proposed_by) || ' schlägt ' || public.push_name(new.target_id) || ' vor (Reise ' || coalesce((select title from public.trips where id = new.trip_id), '') || '). Stimm ab!';
+    v_text := public.push_name(new.proposed_by) || ' schlägt ' || public.push_name(new.target_id) || ' vor ('
+      || case when new.event_id is not null then coalesce((select title from public.events where id = new.event_id), '')
+              else 'Reise ' || coalesce((select title from public.trips where id = new.trip_id), '') end || '). Stimm ab!';
     v_von := new.proposed_by;
   elsif new.kind = 'strafe' and tg_op = 'INSERT' then
     v_titel := 'Strafantrag: ' || public.push_name(new.target_id);
@@ -1459,6 +1509,7 @@ revoke execute on function public.open_magnum_kasse() from public, anonymous;
 revoke execute on function public.eligible_voters(uuid) from public, anonymous;
 revoke execute on function public.resolve_proposal(uuid) from public, anonymous, authenticated;
 revoke execute on function public.propose_sacceri(uuid, uuid) from public, anonymous;
+revoke execute on function public.propose_sacceri_anlass(uuid, uuid) from public, anonymous;
 revoke execute on function public.propose_strafe(uuid, uuid, int, text) from public, anonymous;
 revoke execute on function public.anwesende(uuid) from public, anonymous, authenticated;
 revoke execute on function public.propose_nickname(uuid, text) from public, anonymous;
@@ -1499,7 +1550,7 @@ revoke execute on function public.video_ziehbar() from public, anonymous;
 revoke execute on function public.karte_ziehen(uuid) from public, anonymous;
 grant execute on function public.is_member(), public.is_admin(), public.me(), public.magnum_termine(), public.admin_set_rsvp(uuid, uuid, text),
   public.admin_set_device(uuid, text), public.admin_set_role(uuid, text), public.admin_set_admin(uuid, boolean), public.claim_organizer(uuid, uuid), public.set_organizer(uuid, uuid),
-  public.open_magnum_kasse(), public.eligible_voters(uuid), public.propose_sacceri(uuid, uuid), public.propose_strafe(uuid, uuid, int, text),
+  public.open_magnum_kasse(), public.eligible_voters(uuid), public.propose_sacceri(uuid, uuid), public.propose_sacceri_anlass(uuid, uuid), public.propose_strafe(uuid, uuid, int, text),
   public.propose_nickname(uuid, text), public.second_proposal(uuid), public.cast_ballot(uuid, boolean),
   public.video_bestand(), public.video_ziehbar(), public.karte_ziehen(uuid)
   to authenticated;

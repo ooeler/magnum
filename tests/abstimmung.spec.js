@@ -269,3 +269,61 @@ test.describe("Strafen", () => {
     expect(r.data).toBe("abgelaufen");
   });
 });
+
+// ───────────── Sacceri pro Anlass: einer pro Abend, ⅔ der übrigen Anwesenden ─────────────
+test.describe("Sacceri des Abends", () => {
+  // Ot, Beat, Chris dabei, Dani virtuell. Für Beat stimmen Ot und Chris ab (nötig 2)
+  async function abend(page, tage, extra) {
+    await page.goto("/");
+    await page.evaluate(([t, x]) => {
+      const d = window.__mg.db(), iso = new Date(Date.now() + t * 864e5).toISOString();
+      d.events.push(Object.assign({ id: "e-sac", title: "Sacceri-Abend", starts_at: iso, location: "Keller", organizer_id: null, created_by: "u-ot", created_at: iso }, x || {}));
+      for (const [m, s] of [["u-ot", "in"], ["u-beat", "in"], ["u-chris", "in"], ["u-dani", "virtual"]]) d.rsvps.push({ event_id: "e-sac", member_id: m, status: s, redeemed: false, updated_at: iso });
+      localStorage.setItem("__mg_db", JSON.stringify(d));
+    }, [tage, extra]);
+  }
+  async function oeffnen(page, vergangen = true) {
+    if (vergangen) await page.locator("summary", { hasText: "Vergangene Anlässe" }).click();
+    await page.locator('[data-a=ov][data-t=event][data-id="e-sac"]').first().click();
+    return page.locator("#ov [aria-label='Auszeichnung De Sacceri']");
+  }
+
+  test("beantragen, ⅔ der übrigen Anwesenden → ausgezeichnet, danach kein zweiter", async ({ page }) => {
+    await abend(page, -1);
+    await login(page);
+    const s = await oeffnen(page);
+    await expect(s).toContainText("Einer pro Abend");
+    await expect(s).toContainText("⅔ der übrigen Anwesenden");
+    const opts = await s.locator("[data-k=sacPick] option").allTextContents();
+    expect(opts).toContain("Beat");
+    expect(opts).not.toContain("Dani");   // virtuell ist nicht anwesend
+    await s.locator("[data-k=sacPick]").selectOption({ label: "Beat" });
+    await s.getByRole("button", { name: "Auszeichnung beantragen" }).click();
+    await expect(toast(page)).toContainText("als De Sacceri");
+    await expect(s.locator("[data-test=tally]")).toHaveText("Ja 1 · Nein 0 · offen 1 · nötig 2");
+    const r = await page.evaluate(() => window.__mg.asId("u-chris", (sb) => sb.rpc("cast_ballot", { p_proposal: D.proposals.find((p) => p.kind == "sacceri" && p.event_id == "e-sac").id, p_yes: true })));
+    expect(r.data).toBe("passed");
+    await page.reload();
+    const s2 = await oeffnen(page);
+    await expect(s2.locator("[data-test=sacceri]")).toHaveText("Beat");
+    await expect(s2).toContainText("mit 2 von 2 Stimmen");
+    const zweiter = await page.evaluate(() => window.__mg.asId("u-ot", (sb) => sb.rpc("propose_sacceri_anlass", { p_event: "e-sac", p_target: "u-chris" })));
+    expect(zweiter.error.message).toContain("schon einen Sacceri");
+    // Die Reise-Sacceri bleiben unberührt
+    expect(await page.evaluate(() => D.trips.find((t) => t.id == "t-bordeaux").sacceri_id)).toBe("u-dani");
+  });
+
+  test("erst ab dem Anlasstag, nicht im Archiv, nicht direkt setzbar", async ({ page }) => {
+    await abend(page, 3);
+    await login(page);
+    await oeffnen(page, false);
+    await expect(page.locator("#ov [aria-label='Auszeichnung De Sacceri']")).toHaveCount(0);
+    const frueh = await page.evaluate(() => window.__mg.asId("u-ot", (sb) => sb.rpc("propose_sacceri_anlass", { p_event: "e-sac", p_target: "u-beat" })));
+    expect(frueh.error.message).toContain("erst am Anlass");
+    const direkt = await page.evaluate(() => window.__mg.asId("u-ot", (sb) => sb.from("events").update({ sacceri_id: "u-ot" }).eq("id", "e-sac")));
+    expect(direkt.error).toBeTruthy();
+    await page.evaluate(() => { const d = window.__mg.db(); const e = d.events.find((x) => x.id == "e-sac"); e.starts_at = new Date(Date.now() - 40 * 864e5).toISOString(); e.archiv = true; localStorage.setItem("__mg_db", JSON.stringify(d)) });
+    const archiv = await page.evaluate(() => window.__mg.asId("u-ot", (sb) => sb.rpc("propose_sacceri_anlass", { p_event: "e-sac", p_target: "u-beat" })));
+    expect(archiv.error.message).toContain("Archiv");
+  });
+});
