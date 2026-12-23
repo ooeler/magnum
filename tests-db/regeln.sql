@@ -798,6 +798,31 @@ set role authenticated;
 select pg_temp.als('B');
 select pg_temp.check(public.cast_ballot((select id from public.proposals where kind = 'strafe' and target_id = '00000000-0000-0000-0000-00000000000a'), true) = 'abgelaufen', 'Strafe: nach 7 Tagen abgelaufen, keine Stimme mehr');
 select pg_temp.check((select status from public.proposals where kind = 'strafe' and target_id = '00000000-0000-0000-0000-00000000000a') = 'abgelaufen', 'Strafe: Status abgelaufen gespeichert');
+-- Sacceri pro Anlass: ab dem Anlasstag, nur Anwesende, ⅔ der übrigen Anwesenden, einer pro Anlass
+reset role;
+select pg_temp.als('');
+insert into public.events (id, title, starts_at, archiv) values ('20000000-0000-0000-0000-0000000000a4', 'Archivabend', now() - interval '30 days', true);
+set role authenticated;
+select pg_temp.als('A');
+do $$ begin
+  update public.events set sacceri_id = public.uid() where id = '20000000-0000-0000-0000-0000000000a1';
+  raise exception 'FEHLER: Sacceri des Anlasses ohne Abstimmung gesetzt';
+exception when insufficient_privilege then raise notice 'ok – Sacceri des Anlasses nur per Abstimmung'; end $$;
+select pg_temp.verboten($q$insert into public.events (title, starts_at, sacceri_id) values ('Neu', now() + interval '5 days', public.uid())$q$, 'Sacceri: nicht beim Anlegen setzen');
+select pg_temp.verboten($q$select public.propose_sacceri_anlass('20000000-0000-0000-0000-0000000000a3', '00000000-0000-0000-0000-00000000000b')$q$, 'Sacceri: nicht vor dem Anlass');
+select pg_temp.verboten($q$select public.propose_sacceri_anlass('20000000-0000-0000-0000-0000000000a4', '00000000-0000-0000-0000-00000000000b')$q$, 'Sacceri: nicht für Archiv-Anlässe');
+select pg_temp.verboten($q$select public.propose_sacceri_anlass('20000000-0000-0000-0000-0000000000a1', '00000000-0000-0000-0000-00000000000d')$q$, 'Sacceri: nur Anwesende (virtuell zählt nicht)');
+select pg_temp.verboten($q$select public.propose_sacceri_anlass('20000000-0000-0000-0000-0000000000a1', '00000000-0000-0000-0000-00000000000a')$q$, 'Sacceri: nicht sich selbst');
+select pg_temp.verboten($q$insert into public.proposals (kind, target_id, event_id, proposed_by) values ('sacceri', '00000000-0000-0000-0000-00000000000b', '20000000-0000-0000-0000-0000000000a1', public.uid())$q$, 'Sacceri: kein direktes Einfügen');
+select public.propose_sacceri_anlass('20000000-0000-0000-0000-0000000000a1', '00000000-0000-0000-0000-00000000000b');
+select pg_temp.check((select status from public.proposals where kind = 'sacceri' and event_id is not null) = 'open', 'Sacceri Anlass: offen nach dem Ja des Antragstellers (1 von 2)');
+select pg_temp.check((select count(*) from public.eligible_voters((select id from public.proposals where kind = 'sacceri' and event_id is not null))) = 2, 'Sacceri Anlass: stimmberechtigt sind die übrigen Anwesenden (A, C)');
+select pg_temp.verboten($q$select public.propose_sacceri_anlass('20000000-0000-0000-0000-0000000000a1', '00000000-0000-0000-0000-00000000000c')$q$, 'Sacceri Anlass: nur eine offene Abstimmung je Anlass');
+select pg_temp.als('C');
+select pg_temp.check(public.cast_ballot((select id from public.proposals where kind = 'sacceri' and event_id is not null), true) = 'passed', 'Sacceri Anlass: 2 von 2 → ausgezeichnet');
+select pg_temp.check((select sacceri_id from public.events where id = '20000000-0000-0000-0000-0000000000a1') = '00000000-0000-0000-0000-00000000000b', 'Sacceri Anlass: am Anlass eingetragen');
+select pg_temp.check((select count(*) from public.posts where text like 'ist De Sacceri des Abends Strafabend%') = 1, 'Sacceri Anlass: Eintrag auf der Prost-Wand');
+select pg_temp.verboten($q$select public.propose_sacceri_anlass('20000000-0000-0000-0000-0000000000a1', '00000000-0000-0000-0000-00000000000c')$q$, 'Sacceri Anlass: nur einer pro Anlass');
 -- Die Magnum der Strafe geht in die Kasse
 select pg_temp.als('A');
 select pg_temp.check(public.open_magnum_kasse() >= 1, 'Kasse öffnen zählt die Magnum der Strafe');
